@@ -1,0 +1,1361 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Force latest IE rendering mode when hosted in the WebBrowser control -->
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <title>rb- FlipClock V01</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html {
+            background: #050510;
+        }
+
+        #background-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            /* Radial gradient for the dark center */
+            background: radial-gradient(circle at 50% 50%, #22305a 0%, #181d2f 55%, #10121e 100%);
+            overflow: hidden;
+            animation: bgShift 20s ease-in-out infinite;
+            opacity: 1;
+            transition: opacity 0.4s ease-out;
+            z-index: -10;
+        }
+
+        #background-overlay.loaded {
+            opacity: 0.5;
+        }
+
+        @keyframes bgShift {
+            0%, 100% { filter: brightness(1); }
+            50% { filter: brightness(1.02); }
+        }
+
+        #rain-background, #rain-host {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 2;
+            pointer-events: none;
+            overflow: hidden;
+        }
+
+        #rain-host canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        #rain-background { z-index: 0; display: none; }
+        body.rain-active #design-root { z-index: 1; }
+        body.rain-active.clock-front #design-root { z-index: 3; }
+
+        .snow {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            pointer-events: none;
+            z-index: 2;
+        }
+
+        .snowflake {
+            position: absolute;
+            top: -20px;
+            border-radius: 50%;
+            background: #e8f4ff;
+            box-shadow: 0 0 7px rgba(220, 240, 255, 0.6);
+            animation: snowfall 10s linear infinite;
+        }
+
+        @keyframes snowfall {
+            from { transform: translate(0, 0); }
+            to { transform: translate(20px, 110vh); }
+        }
+
+        .snow-rest-layer {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 12;
+            pointer-events: none;
+        }
+
+        .settled-snowflake {
+            position: absolute;
+            border-radius: 50%;
+            background: #edf7ff;
+            box-shadow: 0 0 6px rgba(220, 240, 255, 0.7);
+            animation: snowMelt 10s ease-out forwards;
+        }
+
+        @keyframes snowMelt {
+            0%, 45% { opacity: 0.9; }
+            100% { opacity: 0; }
+        }
+
+        body {
+            position: relative;
+            z-index: 0;
+            background: #050510;
+            /* background-image will be set by JS on the overlay */
+            display: flex;
+            flex-direction: row;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            width: 100vw;
+            font-family: 'Helvetica Neue', 'Segoe UI', Arial, sans-serif;
+            overflow: hidden;
+            cursor: none;
+            opacity: 0;
+            animation: fadeInBody 0.5s ease-out 0.1s forwards;
+        }
+
+        #design-root {
+            position: absolute;
+            width: 840px;
+            height: 420px;
+            transform-origin: 0 0;
+        }
+
+        @keyframes fadeInBody {
+            to { opacity: 1; }
+        }
+
+        .clock-container {
+            position: relative; /* for absolute positioning of the separator */
+            display: flex;
+            flex-direction: row;
+            gap: 0; /* separator controls the spacing */
+            align-items: center;
+            justify-content: center;
+            filter: drop-shadow(0 20px 60px rgba(0,0,0,0.8)) drop-shadow(0 0 40px rgba(100,150,255,0.15));
+            z-index: 10;
+        }
+
+    /* Separator element provides spacing and centers the dots between cards; remove hour-card margin */
+    #hour-card { margin-right: 60px; } /* Make space for the absolute positioned separator */
+    #minute-card { margin-left: 60px; }
+
+
+        .time-group {
+            display: flex;
+            flex-direction: row;
+            gap: 20px;
+            align-items: center;
+        }
+
+        .flip-digit {
+            position: relative;
+            /* design-based fixed sizes (px) so scaling the design-root yields deterministic layout */
+            width: 360px;
+            height: 420px;
+            perspective: 1200px; /* deeper perspective for the 3D flip */
+            display: flex;
+            align-items: center;
+            border-radius: 20px;
+            overflow: hidden;
+            transform-style: preserve-3d;
+        }
+
+        .digit-card {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            transform-style: preserve-3d;
+        }
+
+        .card-top, .card-bottom {
+            position: absolute;
+            width: 100%;
+            height: 50%;
+            overflow: hidden;
+            background: linear-gradient(135deg, #3a3f4d 0%, #2a2e3a 50%, #1f232a 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 20px;
+            box-shadow: 
+                inset 0 1px 0 rgba(255,255,255,0.1),
+                inset 0 -1px 0 rgba(0,0,0,0.8),
+                0 8px 24px rgba(0,0,0,0.8),
+                0 0 20px rgba(100,150,255,0.15);
+            border: 1px solid rgba(255,255,255,0.05);
+        }
+
+        .card-top {
+            top: 0;
+            border-bottom: 3px solid rgba(0,0,0,0.9);
+            border-radius: 20px 20px 0 0;
+            background: linear-gradient(to bottom, #3a4050 0%, #2e3340 50%, #232930 100%);
+        }
+
+        .card-bottom {
+            bottom: 0;
+            border-top: 3px solid rgba(0,0,0,0.9);
+            border-radius: 0 0 20px 20px;
+            background: linear-gradient(to bottom, #1a1e25 0%, #151a21 50%, #0f1318 100%);
+        }
+
+        .number {
+            /* large font defined in px so design-root scaling is precise */
+            font-size: 320px;
+            font-weight: 700;
+            color: #e8eef5;
+            line-height: 1;
+            text-shadow: 
+                0 2px 4px rgba(0, 0, 0, 0.9),
+                0 4px 12px rgba(0, 0, 0, 0.8),
+                0 0 30px rgba(100, 150, 255, 0.2);
+            user-select: none;
+            font-family: 'Helvetica Neue Condensed Bold', 'HelveticaNeue-CondensedBold', 'Helvetica Neue', 'Arial Narrow', Arial, sans-serif;
+            letter-spacing: -7px;
+            transform: scaleY(0.92);
+            transform-origin: 50% 50%;
+        }
+
+        .card-top .number {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 420px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            clip-path: polygon(0 0, 100% 0, 100% 50%, 0 50%);
+        }
+
+        .card-bottom .number {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            height: 420px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            clip-path: polygon(0 50%, 100% 50%, 100% 100%, 0 100%);
+        }
+
+        .flip-top, .flip-bottom {
+            position: absolute;
+            width: 100%;
+            height: 50%;
+            overflow: hidden;
+            backface-visibility: hidden;
+            background: linear-gradient(to bottom, #3a4050 0%, #2e3340 50%, #232930 100%);
+            border-radius: 20px;
+            box-shadow: 
+                inset 0 1px 0 rgba(255,255,255,0.1),
+                inset 0 -1px 0 rgba(0,0,0,0.8),
+                0 8px 24px rgba(0,0,0,0.8),
+                0 0 15px rgba(100,150,255,0.1);
+            border: 1px solid rgba(255,255,255,0.05);
+        }
+
+        .flip-top {
+            top: 0;
+            transform-origin: bottom center;
+            border-radius: 20px 20px 0 0;
+            z-index: 2;
+            border-bottom: 3px solid rgba(0,0,0,0.9);
+        }
+
+        .flip-top.flipping {
+            animation: flipTop 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+        }
+
+        .flip-bottom {
+            bottom: 0;
+            transform-origin: top center;
+            border-radius: 0 0 20px 20px;
+            opacity: 0;
+            background: linear-gradient(to bottom, #1a1e25 0%, #151a21 50%, #0f1318 100%);
+            border-top: 3px solid rgba(0,0,0,0.9);
+        }
+
+        .flip-bottom.flipping {
+            animation: flipBottom 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) 0.27s forwards;
+        }
+
+        @keyframes flipTop {
+            0%   { 
+                transform: rotateX(0deg);   
+                box-shadow: 
+                    inset 0 1px 0 rgba(255,255,255,0.1),
+                    inset 0 -1px 0 rgba(0,0,0,0.8),
+                    0 8px 24px rgba(0,0,0,0.8),
+                    0 0 15px rgba(100,150,255,0.1);
+            }
+            50%  { 
+                box-shadow: 
+                    inset 0 1px 0 rgba(255,255,255,0.15),
+                    inset 0 -1px 0 rgba(0,0,0,0.9),
+                    0 12px 36px rgba(0,0,0,0.9),
+                    0 0 20px rgba(100,150,255,0.2);
+            }
+            100% { 
+                transform: rotateX(-90deg);  
+                box-shadow: 
+                    inset 0 1px 0 rgba(255,255,255,0.05),
+                    inset 0 -1px 0 rgba(0,0,0,0.7),
+                    0 4px 8px rgba(0,0,0,0.6),
+                    0 0 10px rgba(100,150,255,0.05);
+            }
+        }
+
+        @keyframes flipBottom {
+            0%   { 
+                opacity: 1; 
+                transform: rotateX(90deg);  
+                box-shadow: 
+                    inset 0 -1px 0 rgba(255,255,255,0.05),
+                    inset 0 1px 0 rgba(0,0,0,0.8),
+                    0 -4px 12px rgba(0,0,0,0.6);
+            }
+            50%  { 
+                box-shadow: 
+                    inset 0 -1px 0 rgba(255,255,255,0.15),
+                    inset 0 1px 0 rgba(0,0,0,0.9),
+                    0 -12px 36px rgba(0,0,0,0.9);
+            }
+            100% { 
+                opacity: 1; 
+                transform: rotateX(0deg);   
+                box-shadow: 
+                    inset 0 -1px 0 rgba(255,255,255,0.1),
+                    inset 0 1px 0 rgba(0,0,0,0.8),
+                    0 8px 24px rgba(0,0,0,0.8),
+                    0 0 15px rgba(100,150,255,0.1);
+            }
+        }
+        /* Glowing clock separator */
+        .separator-colon {
+            position: absolute;
+            left: 50%;
+            top: 50%;
+            transform: translate(-50%, -50%);
+            width: auto; /* Let the content define the width */
+            height: auto; /* Let the content define the height */
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 10; /* Ensure it's on top */
+        }
+        .separator-colon .dot:first-child {
+            margin-bottom: 50px; /* Replaced gap with margin for IE11 compatibility */
+        }
+        .separator-colon .dot {
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, #ffffff, #d0e8ff);
+            box-shadow: 
+                0 0 10px rgba(255,255,255,0.95), 
+                0 0 20px rgba(100,150,255,0.8),
+                0 0 30px rgba(100,150,255,0.5),
+                inset -2px -2px 5px rgba(0,0,0,0.3),
+                inset 2px 2px 5px rgba(255,255,255,0.2);
+            animation: heartbeatEnhanced 1s ease-in-out infinite;
+        }
+        body.no-colon-blink .separator-colon .dot {
+            animation: none;
+            opacity: 1;
+            transform: scale(1);
+        }
+        @keyframes heartbeatEnhanced {
+            0%, 30% { 
+                transform: scale(1);   
+                opacity: 1;   
+                box-shadow: 
+                    0 0 10px rgba(255,255,255,0.95), 
+                    0 0 20px rgba(100,150,255,0.8),
+                    0 0 30px rgba(100,150,255,0.5),
+                    inset -2px -2px 5px rgba(0,0,0,0.3),
+                    inset 2px 2px 5px rgba(255,255,255,0.2);
+            }
+            40%     { 
+                transform: scale(1.25); 
+                opacity: 1;   
+                box-shadow: 
+                    0 0 15px rgba(255,255,255,1),
+                    0 0 30px rgba(100,150,255,1),
+                    0 0 50px rgba(100,150,255,0.7),
+                    inset -2px -2px 8px rgba(0,0,0,0.4),
+                    inset 2px 2px 8px rgba(255,255,255,0.3);
+            }
+            70%     { 
+                transform: scale(0.9);
+                opacity: 0.7; 
+                box-shadow: 
+                    0 0 8px rgba(255,255,255,0.7), 
+                    0 0 15px rgba(100,150,255,0.6),
+                    0 0 20px rgba(100,150,255,0.3),
+                    inset -1px -1px 3px rgba(0,0,0,0.2),
+                    inset 1px 1px 3px rgba(255,255,255,0.15);
+            }
+            100%    { 
+                transform: scale(1);   
+                opacity: 0.95; 
+                box-shadow: 
+                    0 0 10px rgba(255,255,255,0.9),
+                    0 0 20px rgba(100,150,255,0.75),
+                    0 0 30px rgba(100,150,255,0.45),
+                    inset -2px -2px 5px rgba(0,0,0,0.3),
+                    inset 2px 2px 5px rgba(255,255,255,0.2);
+            }
+        }
+
+        .flip-top .number,
+        .flip-bottom .number {
+            position: absolute;
+            left: 0;
+            right: 0;
+            height: 420px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 320px;
+            font-weight: 700;
+            color: #e8eef5;
+            text-shadow: 
+                0 2px 4px rgba(0, 0, 0, 0.9),
+                0 4px 12px rgba(0, 0, 0, 0.8),
+                0 0 30px rgba(100, 150, 255, 0.2);
+            font-family: 'Helvetica Neue Condensed Bold', 'HelveticaNeue-CondensedBold', 'Helvetica Neue', 'Arial Narrow', Arial, sans-serif;
+            letter-spacing: -7px;
+            transform: scaleY(0.92);
+            transform-origin: 50% 50%;
+        }
+
+        /* AM/PM etiketi */
+        .ampm {
+            position: absolute;
+            left: 13px;
+            bottom: 13px;
+            color: #b0b8c8;
+            font-family: 'Helvetica Neue', Arial, sans-serif;
+            font-weight: 700;
+            font-size: 19px;
+            letter-spacing: 1px;
+            opacity: 0.85;
+            pointer-events: none;
+            text-shadow: 0 2px 4px rgba(0, 0, 0, 0.8);
+        }
+
+        .flip-top .number {
+            top: 0;
+            clip-path: polygon(0 0, 100% 0, 100% 50%, 0 50%);
+        }
+
+        .flip-bottom .number {
+            bottom: 0;
+            clip-path: polygon(0 50%, 100% 50%, 100% 100%, 0 100%);
+        }
+
+        .separator {
+            display: flex;
+            flex-direction: column;
+            gap: 30px;
+            padding: 0 20px;
+            align-items: center;
+            justify-content: center;
+            height: 240px;
+        }
+
+        .separator-dot {
+            width: 28px;
+            height: 28px;
+            background: #ffffff;
+            border-radius: 50%;
+            box-shadow: 0 0 20px rgba(255, 255, 255, 0.8), 0 0 40px rgba(255, 255, 255, 0.4);
+            animation: pulse 1s ease-in-out infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { 
+                opacity: 1;
+                transform: scale(1);
+                box-shadow: 0 0 20px rgba(255, 255, 255, 0.8), 0 0 40px rgba(255, 255, 255, 0.4);
+            }
+            50% { 
+                opacity: 0.3;
+                transform: scale(0.85);
+                box-shadow: 0 0 10px rgba(255, 255, 255, 0.4), 0 0 20px rgba(255, 255, 255, 0.2);
+            }
+        }
+
+    </style>
+</head>
+<body>
+    <div id="background-overlay"></div>
+    <canvas id="rain-background"></canvas>
+    <div id="rain-host"></div>
+    <div class="snow" id="snow"></div>
+    <div class="snow-rest-layer" id="snow-rest-layer"></div>
+    <!-- design-root keeps a fixed reference size so we can scale consistently across hosts -->
+    <div id="design-root">
+        <div class="clock-container">
+            <div class="flip-digit" id="hour-card">
+                <div class="digit-card">
+                    <div class="card-top"><span class="number" id="hour-top">00</span></div>
+                    <div class="card-bottom"><span class="number" id="hour-bottom">00</span></div>
+                </div>
+                <span class="ampm" id="ampm">AM</span>
+            </div>
+            <div class="separator-colon">
+                <div class="dot"></div>
+                <div class="dot"></div>
+            </div>
+            <div class="flip-digit" id="minute-card">
+                <div class="digit-card">
+                    <div class="card-top"><span class="number" id="minute-top">00</span></div>
+                    <div class="card-bottom"><span class="number" id="minute-bottom">00</span></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="rb-FlipClock-rain-effect.js"></script>
+    <script src="rb-FlipClock-city-scenes.js"></script>
+    <script>
+        (function() {
+            'use strict';
+            var clockSizePercent = 100;
+            var clockInstance = null;
+            window.setClockSize = function(value) {
+                var size = parseInt(value, 10);
+                clockSizePercent = isNaN(size) ? 100 : Math.max(50, Math.min(120, size));
+                adjustLayout();
+            };
+            window.setBackgroundBrightness = function(value) {
+                var overlay = document.getElementById('background-overlay');
+                if (!overlay) return;
+                var level = Math.max(0, Math.min(100, parseInt(value, 10) || 0)) / 100;
+                rainBackgroundBrightness = level;
+                function color(red, green, blue) {
+                    return 'rgb(' + Math.round(red * level) + ',' + Math.round(green * level) + ',' + Math.round(blue * level) + ')';
+                }
+                overlay.style.background = 'radial-gradient(circle at 50% 50%, '
+                    + color(34, 48, 90) + ' 0%, ' + color(24, 29, 47) + ' 55%, '
+                    + color(16, 18, 30) + ' 100%)';
+                updateRainScene();
+            };
+            var rainDensityPercent = 70;
+            var rainBackgroundEnabled = true;
+            var rainSceneIndex = 0;
+            var rainBackgroundBrightness = 1;
+            var rainShineStrength = 100; // Codrops: shine texture enabled by default
+            var rainShadowStrength = 20; // Codrops: edge shadow enabled (shader fixed 0.2)
+            var rainRefractionStrength = 100;
+            var rainClockFront = true;
+            var rainActive = false;
+            var rainEngine = null;
+            var rainRenderer = null;
+            var rainImages = null;
+            var rainForeground = null;
+            var rainPhotoBackground = null;
+            var rainTransparentBackground = null;
+            var rainSoftwareRefresh = null;
+            var rainFrame = 0;
+            var rainResizeTimer = 0;
+
+            window.setRainDensity = function(value) {
+                var density = parseInt(value, 10);
+                var previous = rainDensityPercent;
+                rainDensityPercent = isNaN(density) ? 70 : Math.max(25, Math.min(200, density));
+                document.body.setAttribute('data-rain-density', rainDensityPercent);
+                if (!rainEngine) return;
+                var amount = rainDensityPercent / 100;
+                // At 100%, these are the original repository demo's rain settings.
+                rainEngine.options.globalTimeScale = 0.8;
+                rainEngine.options.rainChance = 0.35 * amount;
+                rainEngine.options.rainLimit = 6 * amount;
+                rainEngine.options.dropletsRate = 50 * amount;
+                rainEngine.options.maxDrops = Math.round(900 * amount);
+                if (rainDensityPercent < previous) rainEngine.clearTexture();
+            };
+
+            window.setRainDropSettings = function(shine, shadow, refraction) {
+                var shineValue = parseInt(shine, 10);
+                var refractionValue = parseInt(refraction, 10);
+                var shadowValue = parseInt(shadow, 10);
+                rainShineStrength = isNaN(shineValue) ? 100 : Math.max(0, Math.min(100, shineValue));
+                rainShadowStrength = isNaN(shadowValue) ? 20 : Math.max(0, Math.min(40, shadowValue));
+                rainRefractionStrength = isNaN(refractionValue) ? 100 :
+                    Math.max(50, Math.min(200, refractionValue));
+                document.body.setAttribute('data-rain-shine', rainShineStrength);
+                document.body.setAttribute('data-rain-shadow', rainShadowStrength);
+                document.body.setAttribute('data-rain-refraction', rainRefractionStrength);
+                if (!rainRenderer) return;
+                var shineCanvas = rainRenderer.imageShine;
+                var shineContext = shineCanvas.getContext('2d');
+                shineContext.clearRect(0, 0, shineCanvas.width, shineCanvas.height);
+                shineContext.globalAlpha = rainShineStrength / 100;
+                if (rainImages[6]) shineContext.drawImage(rainImages[6], 0, 0);
+                rainRenderer.gl.useProgram(rainRenderer.programWater);
+                rainRenderer.gl.activeTexture(1);
+                rainRenderer.gl.updateTexture(shineCanvas);
+                var range = rainRefractionRange(rainRenderer.width, rainRenderer.height);
+                rainRenderer.gl.createUniform('1f', 'minRefraction', range.min);
+                rainRenderer.gl.createUniform('1f', 'refractionDelta', range.max - range.min);
+                rainRenderer.gl.createUniform('1i', 'renderShadow', rainShadowStrength > 0 ? 1 : 0);
+            };
+
+            window.setRainBackground = function(value) {
+                rainBackgroundEnabled = value === true || String(value) === '1';
+                document.body.setAttribute('data-rain-background', rainBackgroundEnabled ? '1' : '0');
+                updateRainScene();
+            };
+
+            var customPhoto = null;
+            window.setCustomRainPhoto = function(dataUrl) {
+                var photo = new Image();
+                photo.onload = function() {
+                    customPhoto = photo;
+                    if (rainSceneIndex === 3) updateRainScene();
+                };
+                photo.src = dataUrl;
+            };
+            window.setRainScene = function(value) {
+                var index = parseInt(value, 10);
+                rainSceneIndex = index >= 0 && index <= 7 ? index : 0;
+                document.body.setAttribute('data-rain-scene', rainSceneIndex);
+                updateRainScene();
+            };
+
+            window.setClockLayer = function(value) {
+                var front = value === true || String(value) === '1';
+                rainClockFront = front;
+                if (front) document.body.classList.add('clock-front');
+                else document.body.classList.remove('clock-front');
+                document.body.setAttribute('data-clock-front', front ? '1' : '0');
+                updateRainScene();
+            };
+
+            // Same crop as scaledTexCoord() in the original water shader.
+            function rainTextureCrop(width, height) {
+                var delta = width / height - 1.5;
+                return delta >= 0
+                    ? { x: 1, y: 1 + delta, ox: 0, oy: delta / 2 }
+                    : { x: 1 - delta, y: 1, ox: -delta / 2, oy: 0 };
+            }
+
+            function rainRefractionRange(width, height) {
+                var strength = rainRefractionStrength / 100;
+                // Codrops shader refraction is expressed in screen pixels, not CSS pixels.
+                return { min: 256 * strength, max: 512 * strength };
+            }
+
+            function adjustedRainImage(image, width, height, blurred) {
+                var canvas = document.createElement('canvas');
+                canvas.width = width;
+                canvas.height = height;
+                var context = canvas.getContext('2d');
+                var source = canvas;
+                if (blurred) {
+                    source = document.createElement('canvas');
+                    source.width = 96;
+                    source.height = 64;
+                }
+                var sourceContext = source.getContext('2d');
+                var crop = Math.min(image.width / source.width, image.height / source.height);
+                var sourceWidth = source.width * crop;
+                var sourceHeight = source.height * crop;
+                sourceContext.drawImage(image, (image.width - sourceWidth) / 2,
+                    (image.height - sourceHeight) / 2, sourceWidth, sourceHeight,
+                    0, 0, source.width, source.height);
+                if (blurred) context.drawImage(source, 0, 0, width, height);
+                if (rainBackgroundBrightness !== 1) {
+                    context.fillStyle = rainBackgroundBrightness < 1
+                        ? 'rgba(0,0,0,' + (1 - rainBackgroundBrightness) + ')'
+                        : 'rgba(255,255,255,' + ((rainBackgroundBrightness - 1) * 0.5) + ')';
+                    context.fillRect(0, 0, width, height);
+                }
+                return canvas;
+            }
+
+            function gradientRainForeground() {
+                var canvas = document.createElement('canvas');
+                canvas.width = 192;
+                canvas.height = 128;
+                var context = canvas.getContext('2d');
+                context.fillStyle = '#050510';
+                context.fillRect(0, 0, canvas.width, canvas.height);
+                var radius = Math.sqrt(192 * 192 + 128 * 128) / 2;
+                var gradient = context.createRadialGradient(96, 64, 0, 96, 64, radius);
+                function stop(red, green, blue) {
+                    return 'rgba(' + Math.round(red * rainBackgroundBrightness) + ','
+                        + Math.round(green * rainBackgroundBrightness) + ','
+                        + Math.round(blue * rainBackgroundBrightness) + ',0.5)';
+                }
+                gradient.addColorStop(0, stop(34, 48, 90));
+                gradient.addColorStop(0.55, stop(24, 29, 47));
+                gradient.addColorStop(1, stop(16, 18, 30));
+                context.fillStyle = gradient;
+                context.fillRect(0, 0, canvas.width, canvas.height);
+                return canvas;
+            }
+
+            function updateRainScene() {
+                if (!rainImages || !rainImages[2] || !rainImages[3]) return;
+                var photo = rainSceneIndex === 3 ? (customPhoto || rainImages[7]) :
+                    rainSceneIndex === 0 ? rainImages[7] : rainImages[rainSceneIndex + (rainSceneIndex >= 4 ? 4 : 3)];
+                if (!photo) return;
+                rainForeground = rainBackgroundEnabled
+                    ? adjustedRainImage(photo, 768,
+                        512) : gradientRainForeground();
+                rainPhotoBackground = rainBackgroundEnabled
+                    ? adjustedRainImage(photo,
+                        384, 256, true) : null;
+                if (rainRenderer) {
+                    rainRenderer.textures[1].img = rainForeground;
+                    rainRenderer.textures[2].img = rainBackgroundEnabled && rainClockFront
+                        ? rainPhotoBackground : rainTransparentBackground;
+                    rainRenderer.updateTextures();
+                }
+                if (rainSoftwareRefresh) rainSoftwareRefresh(rainForeground);
+                drawRainBackground();
+            }
+
+            function drawRainBackground() {
+                var canvas = document.getElementById('rain-background');
+                if (!canvas) return;
+                var separate = rainActive && rainBackgroundEnabled &&
+                    (!rainClockFront || !rainRenderer);
+                canvas.style.display = separate ? 'block' : 'none';
+                if (!separate || !rainPhotoBackground) return;
+                var width = document.documentElement.clientWidth || window.innerWidth;
+                var height = document.documentElement.clientHeight || window.innerHeight;
+                canvas.width = width;
+                canvas.height = height;
+                var context = canvas.getContext('2d');
+                var photo = rainPhotoBackground;
+                var crop = rainTextureCrop(width, height);
+                context.drawImage(photo, photo.width * crop.ox / crop.x,
+                    photo.height * crop.oy / crop.y, photo.width / crop.x,
+                    photo.height / crop.y, 0, 0, width, height);
+            }
+
+            function startRainEffect() {
+                if (!window.CodropsRainRequire) return;
+                rainActive = true;
+                document.body.classList.add('rain-active');
+                window.CodropsRainRequire(1);
+                // Data URLs avoid file:// canvas/texture origin restrictions in Windows hosts.
+                var paths = window.CodropsRainImages.concat(window.rbCityScenes);
+                if (!paths) return;
+                var pending = paths.length;
+                rainImages = [];
+                for (var i = 0; i < paths.length; i++) {
+                    (function(index) {
+                        var img = new Image();
+                        img.onload = function() {
+                            rainImages[index] = img;
+                            pending--;
+                            if (pending === 0) buildRainEffect();
+                        };
+                        img.onerror = function() {
+                            document.body.setAttribute('data-rain-error', 'image-' + index);
+                        };
+                        img.src = paths[index];
+                    })(i);
+                }
+                window.addEventListener('resize', function() {
+                    clearTimeout(rainResizeTimer);
+                    rainResizeTimer = setTimeout(buildRainEffect, 200);
+                });
+                window.addEventListener('unload', function() {
+                    rainFrame++;
+                    if (rainRenderer) rainRenderer.stopped = true;
+                    if (rainEngine) rainEngine.stopped = true;
+                });
+            }
+
+            function buildRainEffect() {
+                if (!rainImages || !rainImages[0] || !rainImages[1] || !rainImages[2] || !rainImages[3]) return;
+                var host = document.getElementById('rain-host');
+                if (!host) return;
+                rainFrame++;
+                if (rainRenderer) {
+                    rainRenderer.stopped = true;
+                    var oldGl = rainRenderer.gl.gl;
+                    var lose = oldGl.getExtension('WEBGL_lose_context');
+                    if (lose) lose.loseContext();
+                }
+                rainRenderer = null;
+                rainSoftwareRefresh = null;
+                if (rainEngine) rainEngine.stopped = true;
+                while (host.firstChild) host.removeChild(host.firstChild);
+
+                var width = document.documentElement.clientWidth || window.innerWidth;
+                var height = document.documentElement.clientHeight || window.innerHeight;
+                var quality = window.devicePixelRatio || 1;
+                var canvas = document.createElement('canvas');
+                canvas.width = Math.max(1, Math.round(width * quality));
+                canvas.height = Math.max(1, Math.round(height * quality));
+                host.appendChild(canvas);
+                var Raindrops = window.CodropsRainRequire(209);
+                var RainRenderer = window.CodropsRainRequire(208);
+                var dropScale = /[?&]preview=1(?:&|$)/.test(location.search)
+                    ? Math.min(1, width / 1440, height / 810) : 1;
+                rainEngine = new Raindrops(canvas.width, canvas.height, quality * dropScale, rainImages[0], rainImages[1], {
+                    minR: 20, maxR: 50, rainChance: 0.35, rainLimit: 6,
+                    dropletsRate: 50, dropletsSize: [3, 5.5], trailRate: 1,
+                    trailScaleRange: [0.25, 0.35], collisionRadius: 0.45,
+                    dropletsCleaningRadiusMultiplier: 0.28, collisionRadiusIncrease: 0.0002
+                });
+                window.setRainDensity(rainDensityPercent);
+
+                // Keep the demo's 3:2 texture ratio. The photo is drawn below the clock;
+                // the transparent water output can therefore sit on either side of it.
+                var background = document.createElement('canvas');
+                background.width = 384;
+                background.height = 256;
+                rainTransparentBackground = background;
+                updateRainScene();
+                var frame = rainFrame;
+                var refraction = rainRefractionRange(canvas.width, canvas.height);
+                var shine = document.createElement('canvas');
+                shine.width = shine.height = 128;
+                var shineContext = shine.getContext('2d');
+                shineContext.globalAlpha = rainShineStrength / 100;
+                if (rainImages[6]) shineContext.drawImage(rainImages[6], 0, 0);
+                function useSoftwareRenderer(reason) {
+                    if (frame !== rainFrame) return;
+                    if (rainRenderer) rainRenderer.stopped = true;
+                    rainRenderer = null;
+                    if (canvas.parentNode) host.removeChild(canvas);
+                    canvas = document.createElement('canvas');
+                    canvas.width = rainEngine.width;
+                    canvas.height = rainEngine.height;
+                    host.appendChild(canvas);
+                    document.body.setAttribute('data-rain-renderer', 'canvas-software');
+                    document.body.setAttribute('data-rain-webgl-error', String(reason));
+                    drawRainBackground();
+                    renderRainSoftware(canvas, rainEngine, rainForeground, frame);
+                }
+                try {
+                    rainRenderer = new RainRenderer(canvas, rainEngine.canvas, rainForeground,
+                        rainBackgroundEnabled && rainClockFront ? rainPhotoBackground : background,
+                        shine, { brightness: 1.04, alphaMultiply: 6,
+                        alphaSubtract: 3, minRefraction: refraction.min,
+                        maxRefraction: refraction.max, renderShadow: rainShadowStrength > 0 });
+                    rainRenderer.gl.useProgram(rainRenderer.programWater);
+                        document.body.setAttribute('data-rain-renderer', 'webgl');
+                    drawRainBackground();
+                    canvas.addEventListener('webglcontextlost', function(event) {
+                        event.preventDefault();
+                        useSoftwareRenderer('context-lost');
+                    }, false);
+                } catch (error) {
+                    useSoftwareRenderer(error.message || error);
+                }
+            }
+
+            // CPU equivalent of the original shader (no substitute particle sprites).
+            // It uses the same water normals, depth, alpha, refraction and bilinear sampling.
+            function renderRainSoftware(canvas, engine, photo, frame) {
+                var context = canvas.getContext('2d');
+                var width = canvas.width, height = canvas.height;
+                var source = document.createElement('canvas');
+                source.width = photo.width;
+                source.height = photo.height;
+                var sourceContext = source.getContext('2d');
+                sourceContext.drawImage(photo, 0, 0);
+                var texture = sourceContext.getImageData(0, 0, photo.width, photo.height).data;
+                var shineTexture = null;
+                if (rainImages[6]) {
+                    var shineSource = document.createElement('canvas');
+                    shineSource.width = shineSource.height = 128;
+                    var shineSourceContext = shineSource.getContext('2d');
+                    shineSourceContext.drawImage(rainImages[6], 0, 0);
+                    shineTexture = shineSourceContext.getImageData(0, 0, 128, 128).data;
+                }
+                rainSoftwareRefresh = function(next) {
+                    photo = next;
+                    source.width = photo.width;
+                    source.height = photo.height;
+                    sourceContext = source.getContext('2d');
+                    sourceContext.drawImage(photo, 0, 0);
+                    texture = sourceContext.getImageData(0, 0, photo.width, photo.height).data;
+                };
+                var output = context.createImageData(width, height);
+                var pixels = output.data;
+                var crop = rainTextureCrop(width, height);
+                var lastDraw = 0;
+                function draw(now) {
+                    if (frame !== rainFrame) return;
+                    window.requestAnimationFrame(draw);
+                    if (now - lastDraw < 33) return;
+                    lastDraw = now;
+                    var refractionRange = rainRefractionRange(width, height);
+                    var water = engine.ctx.getImageData(0, 0, width, height).data;
+                    for (var y = 0; y < height; y++) {
+                        var wy = ((y + 0.5) + 20) * height / (height + 40) - 0.5;
+                        var y0 = Math.max(0, Math.floor(wy));
+                        var y1 = Math.min(height - 1, y0 + 1);
+                        var fy = wy - y0;
+                        var v = ((y + 0.5) / height + crop.oy) / crop.y;
+                        for (var x = 0; x < width; x++) {
+                            var out = (y * width + x) * 4;
+                            var wx = ((x + 0.5) + 20) * width / (width + 40) - 0.5;
+                            var x0 = Math.max(0, Math.floor(wx));
+                            var x1 = Math.min(width - 1, x0 + 1);
+                            var fx = wx - x0;
+                            var a = (y0 * width + x0) * 4;
+                            var b = (y0 * width + x1) * 4;
+                            var c = (y1 * width + x0) * 4;
+                            var d = (y1 * width + x1) * 4;
+                            var wa = (1 - fx) * (1 - fy), wb = fx * (1 - fy);
+                            var wc = (1 - fx) * fy, wd = fx * fy;
+                            var opacity = (water[a + 3] * wa + water[b + 3] * wb +
+                                water[c + 3] * wc + water[d + 3] * wd) / 255 * 6 - 3;
+                            if (opacity <= 0) { pixels[out + 3] = 0; continue; }
+                            var red = (water[a] * wa + water[b] * wb + water[c] * wc + water[d] * wd) / 255;
+                            var green = (water[a + 1] * wa + water[b + 1] * wb +
+                                water[c + 1] * wc + water[d + 1] * wd) / 255;
+                            var blue = (water[a + 2] * wa + water[b + 2] * wb +
+                                water[c + 2] * wc + water[d + 2] * wd) / 255;
+                            var refraction = refractionRange.min + blue *
+                                (refractionRange.max - refractionRange.min);
+                            var u = ((x + 0.5) / width + crop.ox) / crop.x;
+                            var tx = Math.max(0, Math.min(photo.width - 1,
+                                (u + (green * 2 - 1) * refraction / width) * photo.width - 0.5));
+                            var ty = Math.max(0, Math.min(photo.height - 1,
+                                (v + (red * 2 - 1) * refraction / height) * photo.height - 0.5));
+                            var ix = Math.floor(tx), iy = Math.floor(ty);
+                            var jx = Math.min(photo.width - 1, ix + 1);
+                            var jy = Math.min(photo.height - 1, iy + 1);
+                            var dx = tx - ix, dy = ty - iy;
+                            var p = (iy * photo.width + ix) * 4;
+                            var q = (iy * photo.width + jx) * 4;
+                            var r = (jy * photo.width + ix) * 4;
+                            var s = (jy * photo.width + jx) * 4;
+                            var shineAlpha = 0, shineIndex = 0;
+                            if (shineTexture && rainShineStrength > 0) {
+                                var shineScale = (88.2 + 401.8 * blue) / 512;
+                                var shineX = Math.max(0, Math.min(127,
+                                    Math.round((0.5 - (green * 2 - 1) * shineScale) * 127)));
+                                var shineY = Math.max(0, Math.min(127,
+                                    Math.round((0.5 - (red * 2 - 1) * shineScale) * 127)));
+                                shineIndex = (shineY * 128 + shineX) * 4;
+                                shineAlpha = shineTexture[shineIndex + 3] / 255 * rainShineStrength / 100;
+                            }
+                            // Match water.frag: sample alpha above the drop and darken the border.
+                            var borderOpacity = 0;
+                            if (rainShadowStrength > 0) {
+                                var shadowY = Math.max(0, Math.min(height - 1, Math.round(wy - blue * 6)));
+                                var shadowIndex = (shadowY * width + Math.max(0, Math.min(width - 1, Math.round(wx)))) * 4;
+                                borderOpacity = Math.max(0, Math.min(1, water[shadowIndex + 3] / 255 * 6 - 3.5));
+                                borderOpacity *= 0.2 * (rainShadowStrength / 20);
+                            }
+                            for (var channel = 0; channel < 3; channel++) {
+                                var color = 1.04 * (
+                                    texture[p + channel] * (1 - dx) * (1 - dy) +
+                                    texture[q + channel] * dx * (1 - dy) +
+                                    texture[r + channel] * (1 - dx) * dy +
+                                    texture[s + channel] * dx * dy);
+                                pixels[out + channel] = Math.min(255, Math.round(
+                                    (color * (1 - shineAlpha) +
+                                    (shineTexture ? shineTexture[shineIndex + channel] : 0) * shineAlpha)
+                                    * edgeShade));
+                            }
+                            pixels[out + 3] = Math.round(Math.min(1, opacity) * 255);
+                        }
+                    }
+                    context.putImageData(output, 0, 0);
+                }
+                window.requestAnimationFrame(draw);
+            }
+            var FlipClock = function() {
+                this.cards = {
+                    hour: document.getElementById('hour-card'),
+                    minute: document.getElementById('minute-card')
+                };
+                this.ampmEl = document.getElementById('ampm');
+                this.current = {
+                    hour: '',
+                    minute: '',
+                    ampm: ''
+                };
+                this.settledSnow = [];
+                this.snowFlightActive = false;
+                clockInstance = this;
+                this.init();
+            };
+
+            FlipClock.prototype.init = function() {
+                var self = this;
+                var effect = this.getParameterByName('effect');
+                var rainParam = this.getParameterByName('rain');
+                var rainEnabled = effect === 'rain' || (effect === null &&
+                    (rainParam === null || rainParam === '' || rainParam === '1' || rainParam === 'true'));
+                var snowEnabled = effect === 'snow';
+                this.use24HourFormat = this.getParameterByName('format') === '24';
+                window.setClockSize(this.getParameterByName('size'));
+                window.setRainDensity(this.getParameterByName('density'));
+                window.setRainBackground(this.getParameterByName('rainbg') !== '0' ? 1 : 0);
+                window.setRainScene(this.getParameterByName('scene'));
+                window.setRainDropSettings(this.getParameterByName('shine'),
+                    this.getParameterByName('shadow'),
+                    this.getParameterByName('refract'));
+                window.setClockLayer(this.getParameterByName('clockfront') !== '0' ? 1 : 0);
+                window.setBackgroundBrightness(this.getParameterByName('brightness') || '100');
+                if (this.getParameterByName('blink') === '0') document.body.classList.add('no-colon-blink');
+                if (this.ampmEl && this.use24HourFormat) this.ampmEl.style.display = 'none';
+                if (rainEnabled) startRainEffect();
+                if (snowEnabled) this.makeItSnow();
+                this.updateTime();
+                setInterval(function() {
+                    self.updateTime();
+                }, 1000);
+                if (this.getParameterByName('preview') !== '1') this.setupExitHandlers();
+                // Fade in background after a short delay
+                setTimeout(function() {
+                    var overlay = document.getElementById('background-overlay');
+                    if (overlay) overlay.classList.add('loaded');
+                }, 150);
+            };
+
+            FlipClock.prototype.makeItSnow = function() {
+                var snow = document.getElementById('snow');
+                if (!snow) return;
+                var flakes = '';
+                for (var i = 0; i < 60; i++) {
+                    var size = Math.round(Math.random() * 4 + 3);
+                    var duration = (Math.random() * 7 + 7).toFixed(2);
+                    var delay = (Math.random() * -14).toFixed(2);
+                    var opacity = (Math.random() * 0.4 + 0.45).toFixed(2);
+                    flakes += '<span class="snowflake" style="left:' + Math.round(Math.random() * 100) +
+                        '%;width:' + size + 'px;height:' + size + 'px;opacity:' + opacity +
+                        ';animation-duration:' + duration + 's;animation-delay:' + delay + 's;"></span>';
+                }
+                snow.innerHTML = flakes;
+                var self = this;
+                setInterval(function() { self.catchSnowOnCards(); }, 150);
+            };
+
+            FlipClock.prototype.removeSettledSnow = function(item) {
+                if (item.element.parentNode) item.element.parentNode.removeChild(item.element);
+                var index = this.settledSnow.indexOf(item);
+                if (index !== -1) this.settledSnow.splice(index, 1);
+            };
+
+            FlipClock.prototype.catchSnowOnCards = function() {
+                if (this.settledSnow.length >= 16) return;
+                var layer = document.getElementById('snow-rest-layer');
+                if (!layer) return;
+                var cards = [this.cards.hour, this.cards.minute];
+                var flakes = document.querySelectorAll('.snowflake');
+                for (var i = 0; i < flakes.length && this.settledSnow.length < 16; i++) {
+                    var flakeRect = flakes[i].getBoundingClientRect();
+                    for (var j = 0; j < cards.length; j++) {
+                        if (cards[j].querySelector('.flip-top.flipping')) continue;
+                        var cardRect = cards[j].getBoundingClientRect();
+                        var landingBand = Math.max(24, cardRect.height * 0.06);
+                        if (flakeRect.right < cardRect.left + 10 || flakeRect.left > cardRect.right - 10 ||
+                            flakeRect.bottom < cardRect.top + 2 || flakeRect.top > cardRect.top + landingBand) continue;
+                        if (Math.random() > 0.35) break;
+
+                        var flake = document.createElement('span');
+                        var size = Math.max(3, Math.min(8, flakeRect.width));
+                        var item = {
+                            element: flake, card: cards[j], x: flakeRect.left,
+                            y: cardRect.top + 3 + Math.random() * 8, flying: false
+                        };
+                        item.relativeX = (item.x - cardRect.left) / cardRect.width;
+                        item.relativeY = (item.y - cardRect.top) / cardRect.height;
+                        flake.className = 'settled-snowflake';
+                        flake.style.left = item.x + 'px';
+                        flake.style.top = item.y + 'px';
+                        flake.style.width = size + 'px';
+                        flake.style.height = size + 'px';
+                        var self = this;
+                        var life = 8000 + Math.random() * 5000;
+                        flake.style.animationDuration = life + 'ms';
+                        layer.appendChild(flake);
+                        this.settledSnow.push(item);
+                        item.expiryTimer = setTimeout((function(particle) {
+                            return function() { self.removeSettledSnow(particle); };
+                        })(item), life);
+
+                        var replacement = flakes[i].cloneNode(false);
+                        replacement.style.left = Math.round(Math.random() * 100) + '%';
+                        replacement.style.animationDelay = '0s';
+                        flakes[i].parentNode.replaceChild(replacement, flakes[i]);
+                        break;
+                    }
+                }
+            };
+
+            FlipClock.prototype.repositionSettledSnow = function() {
+                for (var i = 0; i < this.settledSnow.length; i++) {
+                    var item = this.settledSnow[i];
+                    if (item.flying) continue;
+                    var rect = item.card.getBoundingClientRect();
+                    item.x = rect.left + rect.width * item.relativeX;
+                    item.y = rect.top + rect.height * item.relativeY;
+                    item.element.style.left = item.x + 'px';
+                    item.element.style.top = item.y + 'px';
+                }
+            };
+
+            FlipClock.prototype.scatterSnow = function(card) {
+                if (!this.settledSnow.length) return;
+                var cardRect = card.getBoundingClientRect();
+                var scale = cardRect.width / 400;
+                var now = Date.now();
+                var launched = false;
+                for (var i = 0; i < this.settledSnow.length; i++) {
+                    var item = this.settledSnow[i];
+                    if (item.card !== card || item.flying) continue;
+                    clearTimeout(item.expiryTimer);
+                    item.flying = true;
+                    item.started = now;
+                    item.last = now;
+                    item.vx = ((item.x - cardRect.left - cardRect.width / 2) * 0.0005 +
+                        (Math.random() - 0.5) * 0.12) * scale;
+                    item.vy = -(0.14 + Math.random() * 0.1) * scale;
+                    item.gravity = 0.0006 * scale;
+                    var currentOpacity = parseFloat(window.getComputedStyle(item.element).opacity);
+                    item.launchOpacity = isNaN(currentOpacity) ? 0.9 : currentOpacity;
+                    item.element.style.animation = 'none';
+                    item.element.style.opacity = item.launchOpacity.toString();
+                    launched = true;
+                }
+                if (launched && !this.snowFlightActive) this.animateScatteredSnow();
+            };
+
+            FlipClock.prototype.animateScatteredSnow = function() {
+                var self = this;
+                this.snowFlightActive = true;
+                function step() {
+                    var now = Date.now();
+                    var active = false;
+                    for (var i = self.settledSnow.length - 1; i >= 0; i--) {
+                        var item = self.settledSnow[i];
+                        if (!item.flying) continue;
+                        var elapsed = now - item.started;
+                        if (elapsed >= 1200) {
+                            self.removeSettledSnow(item);
+                            continue;
+                        }
+                        var dt = Math.max(0, Math.min(40, now - item.last));
+                        item.last = now;
+                        item.x += item.vx * dt;
+                        item.y += item.vy * dt;
+                        item.vy += item.gravity * dt;
+                        item.vx *= Math.pow(0.992, dt / 16);
+                        item.element.style.left = item.x + 'px';
+                        item.element.style.top = item.y + 'px';
+                        item.element.style.opacity = (item.launchOpacity * (1 - elapsed / 1200)).toString();
+                        active = true;
+                    }
+                    if (active) window.requestAnimationFrame(step);
+                    else self.snowFlightActive = false;
+                }
+                window.requestAnimationFrame(step);
+            };
+
+            /**
+             * Gets a URL parameter by name. IE11 compatible.
+             * @param {string} name The name of the parameter.
+             * @param {string} [url] The URL to parse. Defaults to window.location.href.
+             * @returns {string|null} The value of the parameter or null if not found.
+             */
+            FlipClock.prototype.getParameterByName = function(name, url) {
+                if (!url) url = window.location.href;
+                name = name.replace(/[\[\]]/g, '\\$&');
+                var regex = new RegExp('[?&]' + name + '(=([^&#]*)|&|#|$)'),
+                    results = regex.exec(url);
+                if (!results) return null;
+                if (!results[2]) return '';
+                return decodeURIComponent(results[2].replace(/\+/g, ' '));
+            };
+
+            // This function is obsolete - no longer needed.
+            FlipClock.prototype.setBackground = function() {
+                // Placeholder - kept for backward compatibility if needed
+            };
+
+            FlipClock.prototype.setupExitHandlers = function() {
+                var isScreensaver = window.location.search.indexOf('screensaver') !== -1;
+                var initialX = null;
+                var initialY = null;
+                var exitRequested = false;
+                document.addEventListener('mousemove', function(e) {
+                    if (exitRequested) return;
+                    if (initialX === null) {
+                        initialX = e.clientX;
+                        initialY = e.clientY;
+                        return;
+                    }
+                    var moveX = Math.abs(e.clientX - initialX);
+                    var moveY = Math.abs(e.clientY - initialY);
+                    if (moveX > 10 || moveY > 10) {
+                        exitRequested = true;
+                        if (isScreensaver && window.external && window.external.ExitScreensaver) {
+                            window.external.ExitScreensaver();
+                        }
+                        window.close();
+                    }
+                });
+                document.addEventListener('mousedown', function() {
+                    if (exitRequested) return;
+                    exitRequested = true;
+                    if (isScreensaver && window.external && window.external.ExitScreensaver) {
+                        window.external.ExitScreensaver();
+                    }
+                    window.close();
+                });
+                document.addEventListener('keydown', function() {
+                    if (exitRequested) return;
+                    exitRequested = true;
+                    if (isScreensaver && window.external && window.external.ExitScreensaver) {
+                        window.external.ExitScreensaver();
+                    }
+                    window.close();
+                });
+                document.addEventListener('click', function() {
+                    if (exitRequested) return;
+                    exitRequested = true;
+                    if (isScreensaver && window.external && window.external.ExitScreensaver) {
+                        window.external.ExitScreensaver();
+                    }
+                    window.close();
+                });
+            };
+
+            FlipClock.prototype.updateTime = function() {
+                var now = new Date();
+                var h24 = now.getHours();
+                var ampm = h24 >= 12 ? 'PM' : 'AM';
+                var h12 = h24 % 12;
+                if (h12 === 0) h12 = 12;
+                var displayHour = this.use24HourFormat ? h24 : h12;
+                var hour = (displayHour < 10 ? '0' : '') + displayHour;
+                var minute = (now.getMinutes() < 10 ? '0' : '') + now.getMinutes();
+
+                if (this.ampmEl && ampm !== this.current.ampm) {
+                    this.ampmEl.textContent = ampm;
+                    this.current.ampm = ampm;
+                }
+
+                if (hour !== this.current.hour) {
+                    this.flip(this.cards.hour, this.current.hour, hour, 'hour');
+                    this.current.hour = hour;
+                }
+                if (minute !== this.current.minute) {
+                    this.flip(this.cards.minute, this.current.minute, minute, 'minute');
+                    this.current.minute = minute;
+                }
+            };
+
+            FlipClock.prototype.flip = function(card, oldValue, newValue, type) {
+                var self = this;
+                var cardTop = card.querySelector('.card-top .number');
+                var cardBottom = card.querySelector('.card-bottom .number');
+                var oldFlips = card.querySelectorAll('.flip-top, .flip-bottom');
+                for (var i = 0; i < oldFlips.length; i++) {
+                    oldFlips[i].parentNode.removeChild(oldFlips[i]);
+                }
+                
+                // IMPORTANT: Update the back card (cardBottom) to new value BEFORE animation starts
+                cardBottom.textContent = newValue;
+                // Also update cardTop immediately so it's ready after animation
+                cardTop.textContent = newValue;
+                
+                var flipTop = document.createElement('div');
+                flipTop.className = 'flip-top';
+                flipTop.innerHTML = '<span class="number">' + (oldValue ? oldValue : newValue) + '</span>';
+                var flipBottom = document.createElement('div');
+                flipBottom.className = 'flip-bottom';
+                flipBottom.innerHTML = '<span class="number">' + newValue + '</span>';
+                card.querySelector('.digit-card').appendChild(flipTop);
+                card.querySelector('.digit-card').appendChild(flipBottom);
+                
+                setTimeout(function() {
+                    flipTop.className = 'flip-top flipping';
+                    flipBottom.className = 'flip-bottom flipping';
+                    self.scatterSnow(card);
+                }, 50);
+                setTimeout(function() {
+                    if (flipTop.parentNode) flipTop.parentNode.removeChild(flipTop);
+                    if (flipBottom.parentNode) flipBottom.parentNode.removeChild(flipBottom);
+                }, 900);
+            };
+
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', function() {
+                    new FlipClock();
+                    adjustLayout();
+                });
+            } else {
+                new FlipClock();
+                adjustLayout();
+            }
+
+            // Scale the whole clock uniformly to fit the viewport with breathing room.
+            function adjustLayout() {
+                try {
+                    var design = document.getElementById('design-root');
+                    if (!design) return;
+                    var availW = document.documentElement.clientWidth || window.innerWidth;
+                    var availH = document.documentElement.clientHeight || window.innerHeight;
+                    var designW = 840;
+                    var designH = 420;
+                    var scale = Math.min(availW * 0.80 / designW, availH * 0.76 / designH)
+                        * clockSizePercent / 100;
+                    design.style.left = Math.round((availW - designW * scale) / 2) + 'px';
+                    design.style.top = Math.round((availH - designH * scale) / 2) + 'px';
+                    design.style.transform = 'scale(' + scale + ')';
+                    if (clockInstance) clockInstance.repositionSettledSnow();
+                    // also update separator sizing based on scale for precise centering
+                    var sep = document.querySelector('.separator-colon');
+                    if (sep) {
+                        // DO NOT override gap - let CSS gap handle it directly
+                        // Only update dot sizes dynamically
+                        var baseDot = designH * 0.04;  // 4% of design height
+                        var dots = sep.querySelectorAll('.dot');
+                        for (var i = 0; i < dots.length; i++) {
+                            dots[i].style.width = Math.round(baseDot) + 'px';
+                            dots[i].style.height = Math.round(baseDot) + 'px';
+                            dots[i].style.borderRadius = Math.round(baseDot/2) + 'px';
+                        }
+                        // REMOVED gap override - CSS gap:180px will be used directly
+                    }
+                } catch (e) {
+                    /* ignore layout errors in older IE */
+                }
+            }
+
+            window.addEventListener('resize', function() {
+                // throttle to animation frame
+                if (window._adjusting) return;
+                window._adjusting = true;
+                window.requestAnimationFrame(function() { adjustLayout(); window._adjusting = false; });
+            });
+        })();
+    </script>
+</body>
+</html>
