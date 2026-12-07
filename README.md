@@ -18,7 +18,7 @@ rb- FlipClock runs as a Windows SCR screensaver. It uses a Chromium-based WebVie
 
 ## Screenshots
 
-![Rain scene](assets/screenshot-01.png)
+![Rain scene](assets/screenshot.png)
 ![Settings menu illustration](assets/settings-menu.png)
 
 
