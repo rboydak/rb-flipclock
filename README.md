@@ -20,8 +20,7 @@ rb- FlipClock runs as a Windows SCR screensaver. It uses a Chromium-based WebVie
 
 ![Rain scene](assets/screenshot-01.png)
 ![Settings menu illustration](assets/settings-menu.png)
-![City scene](assets/screenshot-02.png)
-![Alternative scene](assets/screenshot-03.png)
+
 
 The settings image is an illustrative composite of the updated interface. The Istanbul scene is an original generated image inspired by an Ortaköy sunset reference. [View the background image](assets/istanbul-ortakoy-sunset.jpg).
 
