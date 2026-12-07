@@ -2,7 +2,7 @@
 
 An animated Windows screensaver with a flip clock, rain or snow, and selectable city scenes.
 
-![Screensaver banner](assets/banner.png)
+![Screensaver banner](assets/rb-flipclock(Orta).png)
 
 ## About the Screensaver
 
